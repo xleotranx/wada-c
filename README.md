@@ -18,7 +18,7 @@ src/shell/            wada_app (window, frame loop, commands, palette, status,
                       wada_module (provider modules: LoadLibrary/dlopen once)
                       wada_boot (shared boot: data dir, provider, app, host)
 src/core/             ... plus wada_id (unique, sortable record ids)
-src/providers/sqlite/ wada_store_ops over SQLite 3.54.1 (the only sqlite3.h),
+src/providers/sqlite/ wada_store_ops over SQLite 3.55.0 (the only sqlite3.h),
                       linked into the app and built again as a loadable module
 examples/notes/       notes: list, search, editor, autosave, export/import
 examples/learning/    learning: cards, due queue, review session
@@ -29,8 +29,8 @@ examples/workbench/   multi-product workbench (issues + activity, FTS5 search,
                       app-lifetime service, wildcard bus + product/entered)
 tests/                core, records, store, notes, cards, host, i18n, module,
                       instance, workbench (493 checks)
-vendor/cui/           CUI 1.4.0 (MIT), vendored source, compiled in
-vendor/sqlite/        SQLite 3.54.1 amalgamation (public domain), compiled in
+vendor/cui/           CUI 1.5.0 (MIT), vendored source, compiled in
+vendor/sqlite/        SQLite 3.55.0 amalgamation (public domain), compiled in
 ```
 
 ## Rules
@@ -89,7 +89,7 @@ Measured on Windows 11, RelWithDebInfo build, both products linked:
 
 | | |
 |---|---|
-| `wada.exe` stripped | **2.81 MB** (CUI + SQLite 3.54.1 + two products + i18n) |
+| `wada.exe` stripped | **2.81 MB** (CUI + SQLite 3.55.0 + two products + i18n) |
 | `wada_store_plugin.dll` | 6.32 MB unstripped (SQLite compiled a second time) |
 | idle memory | ~41 MB private, ~96 MB working set (CUI's OpenGL driver is most of it) |
 | idle CPU | ~0.17 s over the first 4 s, then near zero |

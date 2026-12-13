@@ -209,7 +209,7 @@ names, no row ids and no WAL details: those are SQLite's business. Search is a
 capability flag, not a query language in the interface; a provider that cannot
 rank returns `WADA_ERR_UNSUPPORTED` and the host falls back to its own index.
 
-SQLite implements this as `providers/sqlite/` (amalgamation 3.54.1 vendored in
+SQLite implements this as `providers/sqlite/` (amalgamation 3.55.0 vendored in
 `vendor/sqlite/`), the only place that includes `sqlite3.h`. The core links it
 in as a static vendor today; the same vtable can arrive from a dynamically
 loaded module later without a core change.
