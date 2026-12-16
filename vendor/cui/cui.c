@@ -512,6 +512,7 @@ typedef struct cui__vlist_build { int count; float row_h; int first; } cui__vlis
 #define CUI_PARENT_STACK 256
 
 struct cui__emoji;
+typedef struct { cui_rect view; float dx, dy; } cui__scroll_shift;
 struct cui_ctx {
     struct cui__emoji *emoji;   /* color emoji: font, cache and data (cui_emoji.c) */
     /* set by cui_emoji.c when emoji are first used, so the core does not link it in:
@@ -581,6 +582,9 @@ struct cui_ctx {
     cui_id layer_stack[32]; int layer_depth;   /* current floating layer while building */
     cui_id current_layer;
     cui_cursor cursor;
+    /* scroll offset shift of each scroll open while building, so menu rows hit-test at their new place */
+    cui__scroll_shift scroll_shift[8];
+    int scroll_shift_depth;
 
     /* input */
     struct {
@@ -52112,7 +52116,21 @@ bool cui_menu_item_ex(cui_ctx *ui, const char *label, const cui_menu_item_opts *
     cui_push_disabled(ui, o->disabled);
     cui_interact r = cui__interact(ui, id, 0);
     cui_pop_disabled(ui);
-    if (r.hovered && nav && (ui->mx != ui->pmx || ui->my != ui->pmy || !nav->keyboard)) { nav->highlight = index; nav->keyboard = false; }
+    bool over = r.hovered;
+    if (ui->scroll_shift_depth > 0) {
+        /* hit testing runs on the last frame's rects: shift a row by this frame's scroll delta
+         * so the highlight follows the row under the pointer while the list scrolls */
+        cui__scroll_shift *ss = &ui->scroll_shift[ui->scroll_shift_depth - 1];
+        over = false;
+        if (cui__rect_contains(ss->view, ui->mx, ui->my)) {
+            cui_rect pr = cui__prev_rect(ui, id);
+            if (pr.w > 0 && pr.h > 0) {
+                pr.x += ss->dx; pr.y += ss->dy;
+                over = cui__rect_contains(pr, ui->mx, ui->my);
+            }
+        }
+    }
+    if (over && nav && (ui->mx != ui->pmx || ui->my != ui->pmy || !nav->keyboard)) { nav->highlight = index; nav->keyboard = false; }
     bool hl = nav && nav->highlight == index && !disabled;
     int i = cui__node_new(ui, id);
     cui_node *n = &ui->nodes[i];
@@ -52126,7 +52144,7 @@ bool cui_menu_item_ex(cui_ctx *ui, const char *label, const cui_menu_item_opts *
     n->bg = cui_alpha(hover_bg, hl ? 1.0f : 0.0f);   /* rows follow the pointer at once, like a native menu */
     n->opacity = disabled ? CUI__DISABLED : 1.0f;
     cui__mark_interactive(ui, i, 0);
-    if (r.hovered && !disabled) cui__set_cursor(ui, CUI_CURSOR_HAND);
+    if (over && !disabled) cui__set_cursor(ui, CUI_CURSOR_HAND);
     cui__open(ui, i);
     cui_color fg = o->danger ? CUI_C(ui, DANGER) : CUI_C(ui, FOREGROUND);
     if (o->icon) cui__icon_node(ui, o->icon, 16, o->danger ? fg : CUI_C(ui, TEXT_SECONDARY));
@@ -53655,6 +53673,7 @@ void cui__widgets_begin_frame(cui_ctx *ui) {
     ui->acc_depth = 0;
     ui->tree_depth = 0;
     ui->button_group_depth = 0;
+    ui->scroll_shift_depth = 0;
     ui->building.reorder = NULL;
     ui->dialog_depth = 0;
     ui->building.split = NULL;
@@ -75058,6 +75077,7 @@ cui_canvas_result cui_canvas_ex(cui_ctx *ui, const char *id_str, cui_size w, cui
 int cui__scroll_begin_ex(cui_ctx *ui, cui_id id, const cui_box *box, bool horizontal) {
     cui_scroll_state *st = cui_state(ui, id, sizeof *st);
     cui_rect pr = cui__prev_rect(ui, id);
+    float old_y = st->y, old_x = st->x;
     float max_y = CUI_MAX(0, st->content_h - st->view_h);
     float max_x = CUI_MAX(0, st->content_w - st->view_w);
     if (ui->scroll_target == id && (ui->scroll_dy != 0 || ui->scroll_dx != 0)) {
@@ -75113,6 +75133,14 @@ int cui__scroll_begin_ex(cui_ctx *ui, cui_id id, const cui_box *box, bool horizo
         cui__tween(ui, &st->bar_t, show ? 1.0f : 0.0f, show ? 0.12f : 0.3f);
     }
 
+    int d = ui->scroll_shift_depth;
+    if (d < (int)(sizeof ui->scroll_shift / sizeof ui->scroll_shift[0])) {
+        float pdx = d > 0 ? ui->scroll_shift[d - 1].dx : 0, pdy = d > 0 ? ui->scroll_shift[d - 1].dy : 0;
+        ui->scroll_shift[d].view = (cui_rect){ pr.x + pdx, pr.y + pdy, pr.w, pr.h };
+        ui->scroll_shift[d].dx = pdx + old_x - st->x;
+        ui->scroll_shift[d].dy = pdy + old_y - st->y;
+        ui->scroll_shift_depth = d + 1;
+    }
     int i = cui__node_new(ui, id);
     cui_node *n = &ui->nodes[i];
     cui__apply_box(ui, n, box);
@@ -75124,7 +75152,10 @@ int cui__scroll_begin_ex(cui_ctx *ui, cui_id id, const cui_box *box, bool horizo
     return i;
 }
 
-void cui__scroll_end_ex(cui_ctx *ui) { cui__close(ui); }
+void cui__scroll_end_ex(cui_ctx *ui) {
+    if (ui->scroll_shift_depth > 0) ui->scroll_shift_depth--;
+    cui__close(ui);
+}
 
 void cui__paint_scrollbars(cui_ctx *ui, cui_node *n, cui_rect clip) {
     cui_scroll_state *st = cui_state(ui, n->id, sizeof *st);
