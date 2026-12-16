@@ -51998,9 +51998,10 @@ bool cui__popup_begin(cui_ctx *ui, cui_id id, cui_id anchor, int placement, floa
     n->min_w = CUI_MAX(n->min_w, menu ? 180.0f : 0.0f);
     n->max_h = 420;
     n->opacity = t;
-    n->scale = CUI__ENTER_SCALE + (1.0f - CUI__ENTER_SCALE) * t;
     bool up = placement >= CUI_PLACE_TOP_START && placement <= CUI_PLACE_TOP_END;
-    n->ty = (1.0f - t) * (up ? 6.0f : -6.0f);
+    /* menus fade in place: scaling moves the rows under the pointer while it hovers */
+    n->scale = menu ? 1.0f : CUI__ENTER_SCALE + (1.0f - CUI__ENTER_SCALE) * t;
+    n->ty = menu ? 0.0f : (1.0f - t) * (up ? 6.0f : -6.0f);
     cui__popup_build *b = &ui->pb_stack[ui->pb_depth < 16 ? ui->pb_depth : 15];
     if (ui->pb_depth < 16) ui->pb_depth++;
     b->id = id;
@@ -52098,8 +52099,6 @@ bool cui_context_menu_begin(cui_ctx *ui, const char *id) {
 
 void cui_context_menu_end(cui_ctx *ui) { cui__popup_end(ui); }
 
-typedef struct { float hover; } cui__item_state;
-
 bool cui_menu_item_ex(cui_ctx *ui, const char *label, const cui_menu_item_opts *o) {
     cui_menu_item_opts d;
     memset(&d, 0, sizeof d);
@@ -52115,8 +52114,6 @@ bool cui_menu_item_ex(cui_ctx *ui, const char *label, const cui_menu_item_opts *
     cui_pop_disabled(ui);
     if (r.hovered && nav && (ui->mx != ui->pmx || ui->my != ui->pmy || !nav->keyboard)) { nav->highlight = index; nav->keyboard = false; }
     bool hl = nav && nav->highlight == index && !disabled;
-    cui__item_state *st = cui_state(ui, id, sizeof *st);
-    cui__tween(ui, &st->hover, hl ? 1.0f : 0.0f, CUI__T_HIGHLIGHT);
     int i = cui__node_new(ui, id);
     cui_node *n = &ui->nodes[i];
     n->dir = CUI_ROW; n->align = CUI_ALIGN_CENTER; n->gap = 10;
@@ -52126,7 +52123,7 @@ bool cui_menu_item_ex(cui_ctx *ui, const char *label, const cui_menu_item_opts *
     n->self_align = CUI_ALIGN_STRETCH;
     n->radius = CUI_CORNERS(CUI_MAX(6.0f, ui->theme.radius_panel - 6.0f));
     cui_color hover_bg = o->danger ? cui_alpha(CUI_C(ui, DANGER), 0.1f) : CUI_C(ui, ACTIVE);
-    n->bg = cui_alpha(hover_bg, st->hover);
+    n->bg = cui_alpha(hover_bg, hl ? 1.0f : 0.0f);   /* rows follow the pointer at once, like a native menu */
     n->opacity = disabled ? CUI__DISABLED : 1.0f;
     cui__mark_interactive(ui, i, 0);
     if (r.hovered && !disabled) cui__set_cursor(ui, CUI_CURSOR_HAND);
@@ -75180,12 +75177,19 @@ void cui__paint_scrollbars(cui_ctx *ui, cui_node *n, cui_rect clip) {
         }
     }
     if (max_y > 0.5f) {
-        cui_rect zone = { r.x + r.w - CUI__BAR_ZONE, r.y, CUI__BAR_ZONE, r.h };
-        cui__paint_add_hit(ui, n->id ^ 0x5C5C5C5Cu, cui__rect_intersect(zone, clip), CUI_NF_INTERACTIVE);
+        float thumb_h = CUI_MAX(28.0f, r.h * r.h / st->content_h);
+        float track = r.h - thumb_h - 6;
+        float y = r.y + 3 + cui__clampf(st->y / max_y, 0, 1) * track;
+        /* in a popup only the visible thumb takes the pointer; the hidden track must not take
+         * hover or clicks from the rows under it */
+        if (ui->current_layer == 0) {
+            cui_rect zone = { r.x + r.w - CUI__BAR_ZONE, r.y, CUI__BAR_ZONE, r.h };
+            cui__paint_add_hit(ui, n->id ^ 0x5C5C5C5Cu, cui__rect_intersect(zone, clip), CUI_NF_INTERACTIVE);
+        } else if (st->bar_t > 0.01f) {
+            cui_rect zone = { r.x + r.w - CUI__BAR_ZONE, y, CUI__BAR_ZONE, thumb_h };
+            cui__paint_add_hit(ui, n->id ^ 0x5C5C5C5Cu, cui__rect_intersect(zone, clip), CUI_NF_INTERACTIVE);
+        }
         if (st->bar_t > 0.01f) {
-            float thumb_h = CUI_MAX(28.0f, r.h * r.h / st->content_h);
-            float track = r.h - thumb_h - 6;
-            float y = r.y + 3 + cui__clampf(st->y / max_y, 0, 1) * track;
             bool big = st->hover_bar || st->drag_y;
             float w = big ? 8 : 6;
             cui_rect th = { r.x + r.w - w - 3, y, w, thumb_h };
