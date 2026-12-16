@@ -51974,7 +51974,8 @@ bool cui__popup_begin(cui_ctx *ui, cui_id id, cui_id anchor, int placement, floa
         }
     }
     float target = p->open ? 1.0f : 0.0f;
-    if (p->open) cui__spring(ui, &p->s, target, CUI__SPRING_ENTER);
+    if (menu) { p->s.x = target; p->s.v = 0; }   /* menus open and close at once: no row moves under the pointer */
+    else if (p->open) cui__spring(ui, &p->s, target, CUI__SPRING_ENTER);
     else cui__spring(ui, &p->s, target, CUI__SPRING_EXIT);
     if (!p->open && p->s.x <= 0.01f) { p->s.x = 0; p->s.v = 0; return false; }
     float t = cui__clampf(p->s.x, 0, 1);
@@ -51999,9 +52000,8 @@ bool cui__popup_begin(cui_ctx *ui, cui_id id, cui_id anchor, int placement, floa
     n->max_h = 420;
     n->opacity = t;
     bool up = placement >= CUI_PLACE_TOP_START && placement <= CUI_PLACE_TOP_END;
-    /* menus fade in place: scaling moves the rows under the pointer while it hovers */
-    n->scale = menu ? 1.0f : CUI__ENTER_SCALE + (1.0f - CUI__ENTER_SCALE) * t;
-    n->ty = menu ? 0.0f : (1.0f - t) * (up ? 6.0f : -6.0f);
+    n->scale = CUI__ENTER_SCALE + (1.0f - CUI__ENTER_SCALE) * t;
+    n->ty = (1.0f - t) * (up ? 6.0f : -6.0f);
     cui__popup_build *b = &ui->pb_stack[ui->pb_depth < 16 ? ui->pb_depth : 15];
     if (ui->pb_depth < 16) ui->pb_depth++;
     b->id = id;
@@ -75098,14 +75098,20 @@ int cui__scroll_begin_ex(cui_ctx *ui, cui_id id, const cui_box *box, bool horizo
     if (!ui->mdown[0]) st->drag_y = false;
     st->ty = cui__clampf(st->ty, 0, max_y);
     st->tx = cui__clampf(st->tx, 0, max_x);
-    cui__tween(ui, &st->y, st->ty, 0.14f);
-    cui__tween(ui, &st->x, st->tx, 0.14f);
-    if (fabsf(st->y - st->ty) < 0.25f) st->y = st->ty;
-    if (fabsf(st->x - st->tx) < 0.25f) st->x = st->tx;
     bool recent = st->last_activity > 0 && ui->time - st->last_activity < 0.9;
     bool show = recent || st->hover_bar || st->drag_y;
     if (recent) cui__wakeup_after(ui, (float)(0.9 - (ui->time - st->last_activity)) + 0.01f);
-    cui__tween(ui, &st->bar_t, show ? 1.0f : 0.0f, show ? 0.12f : 0.3f);
+    if (ui->current_layer != 0) {
+        /* scrolling inside a popup follows the wheel at once so rows never slide under the pointer */
+        st->y = st->ty; st->x = st->tx;
+        st->bar_t = show ? 1.0f : 0.0f;
+    } else {
+        cui__tween(ui, &st->y, st->ty, 0.14f);
+        cui__tween(ui, &st->x, st->tx, 0.14f);
+        if (fabsf(st->y - st->ty) < 0.25f) st->y = st->ty;
+        if (fabsf(st->x - st->tx) < 0.25f) st->x = st->tx;
+        cui__tween(ui, &st->bar_t, show ? 1.0f : 0.0f, show ? 0.12f : 0.3f);
+    }
 
     int i = cui__node_new(ui, id);
     cui_node *n = &ui->nodes[i];
